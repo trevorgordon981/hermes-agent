@@ -1909,6 +1909,18 @@ DEFAULT_CONFIG = {
         # "hindsight", "holographic", "retaindb", "byterover".
         # Only ONE external provider is allowed at a time.
         "provider": "",
+        # Toolsets the background self-improvement review fork may call.
+        # The review fork shares the parent auth, so it runs with a runtime
+        # tool whitelist; only tools in these toolsets are allowed, everything
+        # else is denied at dispatch. Default = [memory, skills] (current
+        # behaviour: the fork can only write to MEMORY.md/USER.md and manage
+        # skills). Operators can append toolsets to widen what the fork may
+        # persist to -- e.g. an MCP toolset wired to an external knowledge
+        # store ("mcp:gbrain") so durable knowledge routes there instead of
+        # the bounded scratchpad. Note: MCP toolsets must already be connected
+        # at parent-session start so the fork inherits the live session;
+        # late-connecting MCP servers are skipped in the fork.
+        "review_toolsets": ["memory", "skills"],
     },
 
     # Subagent delegation — override the provider:model used by delegate_task

@@ -9,8 +9,12 @@ touched.
 
 The fork inherits the parent's live runtime (provider, model, base_url,
 credentials, cached system prompt) so it hits the same prefix cache and
-uses the same auth.  It runs with a tool whitelist limited to memory and
-skill management tools; everything else is denied at runtime.
+uses the same auth.  It runs with a tool whitelist that defaults to the
+memory and skill management tools; everything else is denied at runtime.
+Operators can widen the whitelist via the memory.review_toolsets config
+key (e.g. to let the fork persist durable knowledge to an external MCP
+store) -- the parent agent carries the configured toolsets as
+agent._review_toolsets.
 
 See the ``hermes-agent-dev`` skill (``references/self-improvement-loop.md``)
 for invariants and PR review criteria.
@@ -600,10 +604,18 @@ def _run_review_in_thread(
                 clear_thread_tool_whitelist,
             )
 
+            # Toolsets the review fork is whitelisted to call. Defaults to
+            # ["memory", "skills"] (current behaviour); operators can widen it
+            # via the memory.review_toolsets config key (e.g. to let the fork
+            # write durable knowledge to an external MCP store). Read off the
+            # parent agent, which carries it from config (see agent_init).
+            review_toolsets = list(
+                getattr(agent, "_review_toolsets", None) or ["memory", "skills"]
+            )
             review_whitelist = {
                 t["function"]["name"]
                 for t in get_tool_definitions(
-                    enabled_toolsets=["memory", "skills"],
+                    enabled_toolsets=review_toolsets,
                     quiet_mode=True,
                 )
             }
@@ -611,7 +623,9 @@ def _run_review_in_thread(
                 review_whitelist,
                 deny_msg_fmt=(
                     "Background review denied non-whitelisted tool: "
-                    "{tool_name}. Only memory/skill tools are allowed."
+                    "{tool_name}. Allowed toolsets: "
+                    + ", ".join(review_toolsets)
+                    + " (configure via memory.review_toolsets)."
                 ),
             )
             try:

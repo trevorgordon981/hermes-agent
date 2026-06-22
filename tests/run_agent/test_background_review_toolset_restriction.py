@@ -156,3 +156,71 @@ def test_background_review_agent_tools_are_limited():
     assert "delegate_task" not in expected_tools
     assert "web_search" not in expected_tools
     assert "execute_code" not in expected_tools
+
+
+def _capture_whitelist_for(agent):
+    """Run _spawn_background_review against `agent` and capture the installed whitelist."""
+    import run_agent
+    from hermes_cli import plugins as _plugins
+
+    captured = {}
+
+    def _capture(whitelist, deny_msg_fmt=None):
+        captured["whitelist"] = set(whitelist)
+        captured["deny_msg_fmt"] = deny_msg_fmt
+        raise RuntimeError("stop after capturing whitelist")
+
+    def _no_init(self, *args, **kwargs):
+        return None
+
+    with patch.object(run_agent.AIAgent, "__init__", _no_init), \
+         patch.object(_plugins, "set_thread_tool_whitelist", _capture), \
+         patch("threading.Thread", _SyncThread):
+        agent._spawn_background_review(
+            messages_snapshot=[],
+            review_memory=True,
+            review_skills=False,
+        )
+    return captured
+
+
+def test_review_toolsets_defaults_to_memory_and_skills_when_unset():
+    """Backward compatibility: no _review_toolsets on the agent => memory+skills only."""
+    import run_agent
+
+    agent = _make_agent_stub(run_agent.AIAgent)
+    # Intentionally do NOT set agent._review_toolsets (old agents / stubs).
+    captured = _capture_whitelist_for(agent)
+
+    whitelist = captured["whitelist"]
+    assert "memory" in whitelist
+    assert "skill_manage" in whitelist
+    # Tools from non-default toolsets must stay denied.
+    assert "web_search" not in whitelist
+    assert "terminal" not in whitelist
+
+
+def test_review_toolsets_config_widens_whitelist():
+    """memory.review_toolsets (carried as agent._review_toolsets) widens the whitelist."""
+    import run_agent
+    from toolsets import resolve_multiple_toolsets
+
+    agent = _make_agent_stub(run_agent.AIAgent)
+    # Operator widened the review fork to also allow the `file` toolset.
+    agent._review_toolsets = ["memory", "skills", "file"]
+
+    captured = _capture_whitelist_for(agent)
+    whitelist = captured["whitelist"]
+
+    # Default tools still present.
+    assert "memory" in whitelist
+    assert "skill_manage" in whitelist
+    # The widened toolset's tools are now allowed.
+    file_tools = set(resolve_multiple_toolsets(["file"]))
+    assert file_tools, "expected the 'file' toolset to resolve to at least one tool"
+    assert file_tools & whitelist, (
+        "configured review_toolsets did not widen the whitelist: "
+        f"{file_tools!r} not in {whitelist!r}"
+    )
+    # Deny message advertises the config key.
+    assert "memory.review_toolsets" in (captured["deny_msg_fmt"] or "")

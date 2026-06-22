@@ -1142,6 +1142,12 @@ def init_agent(
     agent._memory_nudge_interval = 10
     agent._turns_since_memory = 0
     agent._iters_since_skill = 0
+    # Toolsets the background self-improvement review fork is whitelisted to
+    # call (memory.review_toolsets). Set unconditionally so the parent always
+    # carries it; the review fork reads it off the parent in background_review.
+    agent._review_toolsets = list(
+        _agent_cfg.get("memory", {}).get("review_toolsets", ["memory", "skills"])
+    ) or ["memory", "skills"]
     if not skip_memory:
         try:
             mem_config = _agent_cfg.get("memory", {})
