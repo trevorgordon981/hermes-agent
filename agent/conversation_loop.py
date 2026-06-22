@@ -2642,9 +2642,31 @@ def run_conversation(
                 # Buffered like the rest of the retry trace — surfaced only
                 # if every retry+fallback exhausts.  Avoids spamming users
                 # who recover automatically via fallback.
+                #
+                # OpenRouter returns an HTTP 404 when no provider can serve the
+                # request with tools.  The wording varies by cause, so a single
+                # "support tool use" substring under-matches (issue 49983):
+                #   - a tool-capable provider filtered out by routing yields
+                #     "No endpoints found that support tool use"
+                #   - free-tier / :free models with no tool-capable endpoint yield
+                #     "No allowed providers are available for the given model"
+                #     or "No endpoints found that support tool calling"
+                # Match any of these so a free model that lacks tool calling
+                # surfaces a clear, actionable hint instead of a raw 404.
+                _tool_unsupported_404 = (
+                    status_code == 404 or "404" in error_msg
+                ) and any(
+                    _p in error_msg
+                    for _p in (
+                        "support tool use",
+                        "support tool calling",
+                        "support tools",
+                        "no allowed providers are available",
+                    )
+                )
                 if (
                     agent._is_openrouter_url()
-                    and "support tool use" in error_msg
+                    and _tool_unsupported_404
                 ):
                     agent._buffer_vprint(
                         f"   💡 No OpenRouter providers for {_model} support tool calling with your current settings."
