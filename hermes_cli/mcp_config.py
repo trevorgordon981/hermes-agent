@@ -623,6 +623,36 @@ def cmd_mcp_test(args):
     else:
         cmd = cfg.get("command", "?")
         _info(f"Transport: stdio → {cmd}")
+        # Reproduce the gateway's real spawn environment so this test is
+        # representative.  The probe connects through the same
+        # MCPServerTask._run_stdio path the gateway uses, which resolves
+        # the command and PATH via _build_safe_env + _resolve_stdio_command.
+        # A fuller interactive/`docker exec` PATH (e.g. one that includes
+        # /usr/local/bin) can let `mcp test` find a binary the gateway's
+        # minimal PATH cannot, reporting healthy while the live server
+        # fails with `exec: <cmd>: not found` (#50395).  Surface the
+        # resolved command path and the exact PATH the gateway will use so
+        # a green test can be trusted and a divergence is visible.
+        try:
+            from tools.mcp_tool import (
+                _build_safe_env,
+                _resolve_stdio_command,
+            )
+            _spawn_env = _build_safe_env(cfg.get("env"))
+            _resolved_cmd, _spawn_env = _resolve_stdio_command(
+                str(cmd), _spawn_env
+            )
+            _spawn_path = _spawn_env.get("PATH", "")
+            if os.sep in _resolved_cmd:
+                _info(f"Resolved command: {_resolved_cmd}")
+            else:
+                _warning(
+                    f"Command {cmd!r} not found on the gateway's PATH; "
+                    "the gateway will likely fail with 'exec: not found'"
+                )
+            _info(f"PATH (gateway spawn): {_spawn_path}")
+        except Exception as _exc:  # pragma: no cover - diagnostics only
+            logger.debug("Could not resolve gateway spawn env: %s", _exc)
 
     # Show auth info (masked)
     auth_type = cfg.get("auth", "")

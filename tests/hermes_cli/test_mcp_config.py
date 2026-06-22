@@ -445,6 +445,48 @@ class TestMcpTest:
         assert "Connected" in out
         assert "Tools discovered: 2" in out
 
+    def test_test_stdio_shows_gateway_path_when_resolvable(
+        self, tmp_path, capsys, monkeypatch
+    ):
+        # A stdio server's `mcp test` must surface the SAME resolved
+        # command path + PATH the gateway will spawn with, so a green
+        # test is representative of the live run (#50395).
+        _seed_config(tmp_path, {
+            "py": {"command": "python3"},
+        })
+        monkeypatch.setattr(
+            "hermes_cli.mcp_config._probe_single_server",
+            lambda name, config, **kw: [("ping", "")],
+        )
+        from hermes_cli.mcp_config import cmd_mcp_test
+
+        cmd_mcp_test(_make_args(name="py"))
+        out = capsys.readouterr().out
+        # python3 resolves to an absolute path on PATH -> shown, no warning.
+        assert "Resolved command:" in out
+        assert "PATH (gateway spawn):" in out
+        assert "not found on the gateway" not in out
+
+    def test_test_stdio_warns_when_command_off_gateway_path(
+        self, tmp_path, capsys, monkeypatch
+    ):
+        # If the command is not resolvable on the gateway's spawn PATH,
+        # `mcp test` must warn rather than silently report healthy — the
+        # exact false-positive #50395 describes.
+        _seed_config(tmp_path, {
+            "perseus": {"command": "definitely-not-on-path-xyz"},
+        })
+        monkeypatch.setattr(
+            "hermes_cli.mcp_config._probe_single_server",
+            lambda name, config, **kw: [("ping", "")],
+        )
+        from hermes_cli.mcp_config import cmd_mcp_test
+
+        cmd_mcp_test(_make_args(name="perseus"))
+        out = capsys.readouterr().out
+        assert "not found on the gateway" in out
+        assert "PATH (gateway spawn):" in out
+
 
 # ---------------------------------------------------------------------------
 # Tests: env var interpolation
