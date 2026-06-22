@@ -3801,8 +3801,19 @@ class MatrixAdapter(BasePlatformAdapter):
             protected,
         )
 
-        for idx, original in enumerate(placeholders):
-            linked = linked.replace(f"\x00MENTION_PROTECTED{idx}\x00", original)
+        # Restore protected regions. A protected fragment may itself
+        # contain an earlier placeholder (e.g. inline code nested inside a
+        # markdown link, which the link pass swallows whole), so a single
+        # forward pass can re-introduce an already-processed placeholder
+        # and leave it unrestored. Repeat until no placeholders remain so
+        # links never leak the literal MENTION_PROTECTED marker (#50432).
+        for _ in range(len(placeholders) + 1):
+            if "\x00MENTION_PROTECTED" not in linked:
+                break
+            for idx, original in enumerate(placeholders):
+                linked = linked.replace(
+                    f"\x00MENTION_PROTECTED{idx}\x00", original
+                )
 
         return linked
 
@@ -4101,9 +4112,15 @@ class MatrixAdapter(BasePlatformAdapter):
         )
         result = re.sub(r"(</(?:pre|blockquote|h[1-6]|ul|ol|li)>)<br>", r"\1", result)
 
-        # Restore protected regions.
-        for idx, original in enumerate(placeholders):
-            result = result.replace(f"\x00PROTECTED{idx}\x00", original)
+        # Restore protected regions. Repeat until stable because a
+        # protected fragment can contain an earlier placeholder (e.g.
+        # inline code nested inside a link), which a single forward pass
+        # would re-introduce and leave unrestored (#50432).
+        for _ in range(len(placeholders) + 1):
+            if "\x00PROTECTED" not in result:
+                break
+            for idx, original in enumerate(placeholders):
+                result = result.replace(f"\x00PROTECTED{idx}\x00", original)
 
         return result
 

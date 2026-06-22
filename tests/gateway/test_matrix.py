@@ -1110,6 +1110,53 @@ class TestMatrixMarkdownToHtml:
 
 
 # ---------------------------------------------------------------------------
+# Outbound mention link injection (regression: #50432)
+# ---------------------------------------------------------------------------
+
+
+class TestMatrixOutboundMentionLinks:
+    """Links must never leak the literal MENTION_PROTECTED marker (#50432)."""
+
+    def setup_method(self):
+        self.adapter = _make_adapter()
+
+    def test_plain_link_preserved(self):
+        out = self.adapter._inject_outbound_mention_links(
+            "see [the docs](https://example.com/page)"
+        )
+        assert "MENTION_PROTECTED" not in out
+        assert "[the docs](https://example.com/page)" in out
+
+    def test_link_with_inline_code_label_preserved(self):
+        # Inline code nested inside a link label is the nesting case that
+        # made the single-pass restore leak the placeholder text (#50432).
+        text = "run [the CODEMARK tool](https://example.com/run)".replace(
+            "CODEMARK", chr(96) + "hermes" + chr(96)
+        )
+        out = self.adapter._inject_outbound_mention_links(text)
+        assert "MENTION_PROTECTED" not in out
+        assert "https://example.com/run" in out
+        assert chr(96) + "hermes" + chr(96) in out
+
+    def test_build_content_no_marker_leak(self):
+        text = "docs: [open CODEMARK now](https://example.com/x)".replace(
+            "CODEMARK", chr(96) + "cmd" + chr(96)
+        )
+        content = self.adapter._build_text_message_content(text)
+        assert "MENTION_PROTECTED" not in content.get("formatted_body", "")
+        assert "MENTION_PROTECTED" not in content["body"]
+
+    def test_mention_still_linked_alongside_link(self):
+        self.adapter._user_id = "@bot:example.org"
+        out = self.adapter._inject_outbound_mention_links(
+            "hi @alice:example.org see [docs](https://example.com/d)"
+        )
+        assert "MENTION_PROTECTED" not in out
+        assert "https://matrix.to/#/@alice:example.org" in out
+        assert "[docs](https://example.com/d)" in out
+
+
+# ---------------------------------------------------------------------------
 # Helper: display name extraction
 # ---------------------------------------------------------------------------
 
