@@ -295,3 +295,46 @@ model:
         import tools.browser_tool
         with patch.object(tools.browser_tool, "check_browser_requirements", return_value=True):
             assert tools.browser_tool.check_browser_vision_requirements() is True
+
+# ---------------------------------------------------------------------------
+# Issue #50426: vision-capable aggregator as main + text-only chat model
+# ---------------------------------------------------------------------------
+
+
+class TestVisionAggregatorMainTextOnlyModel:
+    """When the main provider IS a vision-capable aggregator (e.g. openrouter)
+    but the main chat model is text-only, ``auto`` must fall back to that
+    provider's dedicated strict vision backend instead of returning no
+    backend at all (#50426).
+    """
+
+    def test_openrouter_main_text_only_model_uses_strict_vision_backend(
+        self, isolated_home, monkeypatch
+    ):
+        # Main = openrouter, chat model = a text-only stealth model with no
+        # vision capability data → main-provider branch skips it, but the
+        # aggregator fallback must still serve vision via openrouter's strict
+        # vision default rather than skipping openrouter as "already tried".
+        _write_config(isolated_home, """
+model:
+  provider: openrouter
+  default: openrouter/owl-alpha
+auxiliary:
+  vision:
+    provider: auto
+""")
+        monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+        _fresh_modules()
+
+        import agent.auxiliary_client as ac
+
+        # Force the chat-model capability lookup to "text-only" so the
+        # main-provider branch falls through (independent of models.dev data).
+        monkeypatch.setattr(ac, "_main_model_supports_vision", lambda *a, **k: False)
+
+        provider, client, _model = ac.resolve_vision_provider_client(provider="auto")
+        assert client is not None, (
+            "openrouter main + text-only chat model must fall back to "
+            "openrouter's strict vision backend, not return no backend (#50426)"
+        )
+        assert provider == "openrouter"

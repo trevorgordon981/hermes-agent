@@ -4392,9 +4392,18 @@ def resolve_vision_provider_client(
 
         # Fall back through aggregators (uses their dedicated vision model,
         # not the user's main model) when main provider has no client.
+        #
+        # NOTE: the main provider is intentionally NOT skipped here, even when
+        # it equals a candidate. The main-provider branch above only tries the
+        # provider with the user's *chat* model (or skips it entirely when that
+        # model is text-only / vision-incapable). It never tries the provider's
+        # *dedicated* vision backend. So when the main provider is itself a
+        # vision-capable aggregator (e.g. openrouter) but the chat model is
+        # text-only, that provider can still serve vision via its strict vision
+        # default (_resolve_strict_vision_backend) — skipping it here would
+        # leave vision with no backend at all (#50426). Re-resolving a candidate
+        # that genuinely has no client is a cheap idempotent no-op.
         for candidate in _VISION_AUTO_PROVIDER_ORDER:
-            if candidate == main_provider:
-                continue  # already tried above
             sync_client, default_model = _resolve_strict_vision_backend(candidate)
             if sync_client is not None:
                 return _finalize(candidate, sync_client, default_model)
