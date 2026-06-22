@@ -314,6 +314,26 @@ async function normalizeContent(content) {
       targetDirection: content.target?.direction ?? null,
     };
   }
+  if (content.type === "richlink") {
+    const out = { type: "richlink", url: content.url || "" };
+    if (typeof content.title === "function") {
+      try {
+        const title = await content.title();
+        if (title) out.title = title;
+      } catch { /* accessor may fail if metadata fetch did not complete */ }
+    } else if (typeof content.title === "string") {
+      out.title = content.title;
+    }
+    if (typeof content.summary === "function") {
+      try {
+        const summary = await content.summary();
+        if (summary) out.summary = summary;
+      } catch { /* same */ }
+    } else if (typeof content.summary === "string") {
+      out.summary = content.summary;
+    }
+    return out;
+  }
   return { type: content.type || "unknown" };
 }
 

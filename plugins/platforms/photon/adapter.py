@@ -626,6 +626,11 @@ class PhotonAdapter(BasePlatformAdapter):
                     if not item_urls:
                         text_parts.append(marker)
                     continue
+                if item_type == "richlink":
+                    item_text = _format_richlink(item_content)
+                    if item_text:
+                        text_parts.append(item_text)
+                    continue
                 if item_type:
                     text_parts.append(f"[Photon content type not handled: {item_type}]")
             if media_urls and mtype == MessageType.TEXT:
@@ -633,6 +638,9 @@ class PhotonAdapter(BasePlatformAdapter):
             text = "\n".join(part for part in text_parts if part).strip()
             if not text:
                 text = "(attachment)" if media_urls else "[Photon empty group received]"
+        elif ctype == "richlink":
+            text = _format_richlink(content)
+            mtype = MessageType.TEXT
         else:
             text = f"[Photon content type not handled: {ctype}]"
             mtype = MessageType.TEXT
@@ -1399,6 +1407,29 @@ class PhotonAdapter(BasePlatformAdapter):
 
 # ---------------------------------------------------------------------------
 # Helpers
+
+def _format_richlink(content: dict) -> str:
+    """Render an iMessage rich-link payload as text the agent can use.
+
+    iOS converts shared URLs into rich-link bubbles. The sidecar normalizes
+    these to {type: richlink, url, title?, summary?}. Surface the title and
+    summary (when present) followed by the URL so the agent sees the link
+    instead of a content type not handled placeholder (#50336).
+    """
+    url = (content.get("url") or "").strip()
+    title = (content.get("title") or "").strip()
+    summary = (content.get("summary") or "").strip()
+    parts: List[str] = []
+    if title:
+        parts.append(title)
+    if summary and summary != title:
+        parts.append(summary)
+    if url:
+        parts.append(url)
+    if parts:
+        return "\n".join(parts)
+    return url or "[Photon richlink with no URL]"
+
 
 def _attachment_message_type(mime: str) -> MessageType:
     mime = (mime or "").lower()

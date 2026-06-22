@@ -362,3 +362,55 @@ def test_check_requirements_without_node(monkeypatch: pytest.MonkeyPatch) -> Non
 
     monkeypatch.setattr(adapter_mod.shutil, "which", lambda _name: None)
     assert adapter_mod.check_requirements() is False
+
+
+@pytest.mark.asyncio
+async def test_dispatch_richlink_dm_surfaces_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """iMessage rich link (shared URL preview) -> title/summary/url text (#50336)."""
+    adapter = _make_adapter(monkeypatch)
+    captured = _capture(adapter, monkeypatch)
+
+    event = {
+        "messageId": "spc-msg-rl",
+        "platform": "iMessage",
+        "space": {"id": "+15551234567", "type": "dm", "phone": "+15551234567"},
+        "sender": {"id": "+15551234567"},
+        "content": {
+            "type": "richlink",
+            "url": "https://example.com/article",
+            "title": "Example Article",
+            "summary": "A short summary.",
+        },
+        "timestamp": "2026-05-14T19:06:32.000Z",
+    }
+    await adapter._dispatch_inbound(event)
+
+    assert len(captured) == 1
+    ev = captured[0]
+    assert ev.message_type == MessageType.TEXT
+    assert "Example Article" in ev.text
+    assert "A short summary." in ev.text
+    assert "https://example.com/article" in ev.text
+    assert "content type not handled" not in ev.text
+
+
+@pytest.mark.asyncio
+async def test_dispatch_richlink_url_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rich link with only a URL (no title/summary) still surfaces the URL."""
+    adapter = _make_adapter(monkeypatch)
+    captured = _capture(adapter, monkeypatch)
+
+    event = {
+        "messageId": "spc-msg-rl2",
+        "platform": "iMessage",
+        "space": {"id": "+15551234567", "type": "dm", "phone": "+15551234567"},
+        "sender": {"id": "+15551234567"},
+        "content": {"type": "richlink", "url": "https://example.com/x"},
+        "timestamp": "2026-05-14T19:06:32.000Z",
+    }
+    await adapter._dispatch_inbound(event)
+
+    assert len(captured) == 1
+    assert captured[0].text == "https://example.com/x"
